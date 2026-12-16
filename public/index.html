@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finder</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar">
+  <h1>Finder</h1>
+  <nav id="tabs" aria-label="Lists"></nav>
+  <label class="find"><span class="sr">Search all businesses</span><input id="q" type="search" placeholder="Name or number" autocomplete="off"></label>
+  <button id="add" class="quiet">Add a list</button>
+  <button id="settings" class="quiet">Settings</button>
+  <button id="run" class="main">Find leads</button>
+</header>
+<div id="progress" hidden></div>
+<main>
+  <section id="list" aria-label="Businesses"></section>
+  <section id="lead" aria-live="polite"></section>
+</main>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

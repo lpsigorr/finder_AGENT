@@ -1,0 +1,27 @@
+{
+  "me": {
+    "name": "Igor Lopes Oliveira",
+    "phone": "+32 474 90 47 78",
+    "site": "https://www.lpsigorr.com/"
+  },
+  "areas": [
+    "brussels"
+  ],
+  "dailyTarget": 1,
+  "maxChecksPerRun": 200,
+  "maxSearchesPerRun": 60,
+  "autoRun": false,
+  "speed": 4,
+  "skipSectors": [],
+  "onlySectors": [],
+  "skipNames": [
+    "prolux",
+    "farco"
+  ],
+  "recheckFineAfterDays": 180,
+  "port": 4747,
+  "ai": {
+    "model": "claude-haiku-5-5",
+    "maxPerRun": 60
+  }
+}

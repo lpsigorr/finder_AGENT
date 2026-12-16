@@ -1,0 +1,55 @@
+// The words: call script (your two-call method), WhatsApp message, email, and the brief to build the draft in 10 minutes.
+import { SECTOR } from './sectors.js';
+import { SITE_CASES } from './score.js';
+import { dayWord, nextWorkday } from './util.js';
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const hasSite = (b) => b.reason === 'site' || (!!b.site && !SITE_CASES[b.reason]); // blocked or unreadable sites are still sites
+const backOn = (b) => dayWord(b.status === 'video' && b.callback_at ? b.callback_at : nextWorkday());
+/** The one problem to name on the phone: the strongest one that was measured, never an AI opinion if there is a fact. */
+export const lead = (b) => b.findings.find((x) => !x.opinion && x.level >= 2) || b.findings.find((x) => !x.opinion) || b.findings[0] || null;
+
+export function callScript(b, me) {
+  const s = SECTOR[b.sector] || SECTOR.other; const p = lead(b); const c = SITE_CASES[b.reason]; const day = backOn(b); const gone = ['dead', 'parked', 'building'].includes(b.reason); const name = me.name.split(' ')[0];
+  const line3 = {
+    fr: hasSite(b) ? `Je ne sais même pas si c'est quelque chose qui vous intéresse, mais je suis allé sur votre site, et ${p?.say.fr || 'il y a moyen de le rendre plus clair'}. Alors je vous prépare une version plus moderne. Je vous fais une petite vidéo avec l'ancien et le nouveau côte à côte, je voulais juste vous l'envoyer.` : `Je ne sais même pas si c'est quelque chose dont vous avez besoin, mais ${c?.fr || SITE_CASES.none.fr}... alors je vous prépare ${gone ? 'un nouveau site' : 'un site'}. Je vous fais une petite vidéo pour vous le montrer, je voulais juste vous l'envoyer.`,
+    nl: hasSite(b) ? `Ik weet niet of het iets voor u is, maar ik was op uw website, en ${p?.say.nl || 'die kan duidelijker'}. Dus ik maak een modernere versie. Ik film een korte video met de oude en de nieuwe naast elkaar, die wou ik u gewoon doorsturen.` : `Ik weet niet of u het nodig hebt, maar ${c?.nl || SITE_CASES.none.nl}... dus ik maak ${gone ? 'een nieuwe website' : 'een website'} voor u. Ik film een korte video om hem te tonen, die wou ik u gewoon doorsturen.`,
+    en: hasSite(b) ? `I'm not even sure if this is something you need, but I was on your website, and ${p?.say.en || 'it could be clearer'}. So I'm making you a more modern version. I'll film a short video with the old one and the new one side by side, I just wanted to send it to you.` : `I'm not even sure if this is something you need, but ${c?.en || SITE_CASES.none.en}... so I'm making you ${gone ? 'a new one' : 'one'}. I'll film a short video to show you, I just wanted to send it to you.`,
+  };
+  const mob = b.phone_kind === 'mobile';
+  return {
+    fr: [`Bonjour, c'est bien ${b.name} ? Je voudrais parler à la personne qui gère ${s.place.fr}, c'est vous ?`, `Enchanté, moi c'est ${name}. Et vous êtes... ? En fait, je suis tombé sur vous sur ${hasSite(b) ? 'internet' : 'Google'}.`, line3.fr, mob ? 'Je vous l\'envoie par WhatsApp sur ce numéro-ci, ça vous va ?' : 'C\'est un fixe, je crois. Vous avez un GSM où je peux l\'envoyer ? Sinon, par mail ?', `Super, vous l'avez dans une dizaine de minutes. Je vous rappelle ${day.fr} à la même heure pour voir si ça vous plaît ? Je vous donnerai le prix aussi.`],
+    nl: [`Dag, spreek ik met ${b.name}? Ik zou graag de persoon spreken die ${s.place.nl} beheert, bent u dat?`, `Aangenaam, ik ben ${name}. En u bent...? Ik kwam u tegen op ${hasSite(b) ? 'internet' : 'Google'}.`, line3.nl, mob ? 'Mag ik hem via WhatsApp naar dit nummer sturen?' : 'Dit is een vaste lijn, denk ik. Hebt u een gsm waar ik hem naartoe kan sturen? Of anders per mail?', `Super, u hebt hem binnen een tiental minuten. Mag ik u ${day.nl} op hetzelfde uur terugbellen om te horen wat u ervan vindt? Dan geef ik ook de prijs.`],
+    en: [`Hi, is this ${b.name}? I'd like to speak to the person who runs ${s.place.en}, is that you?`, `Nice to meet you, I'm ${name}. And you are...? I came across you on ${hasSite(b) ? 'the internet' : 'Google'}.`, line3.en, mob ? 'Can I send it on WhatsApp to this number?' : 'I think this is a landline. Do you have a mobile I can send it to? Or by email?', `Great, you'll have it in about ten minutes. Can I call you back ${day.en} at the same time to see if you like it? I'll give you the price too.`],
+  };
+}
+export const whatsapp = (b, me) => {
+  const n = b.contact_name ? ` ${b.contact_name}` : ''; const i = me.name.split(' ')[0]; const day = backOn(b);
+  return { fr: `Bonjour${n}, c'est ${i}, on vient de se parler au téléphone.\nVoici la vidéo de la première version du site pour ${b.name} : [lien vidéo]\nJe vous rappelle ${day.fr} comme convenu. Bonne journée !`, nl: `Dag${n}, met ${i}, we hebben net gebeld.\nHier is de video van de eerste versie van de website voor ${b.name}: [link video]\nIk bel u ${day.nl} terug zoals afgesproken. Fijne dag nog!`, en: `Hi${n}, it's ${i}, we just spoke on the phone.\nHere is the video of the first version of the website for ${b.name}: [video link]\nI'll call you back ${day.en} as agreed. Have a good day!` };
+};
+
+// Igor's own three lines, picked by what was found.
+const SOFT = {
+  look: { fr: 'Votre site a de bonnes bases, et une mise en page plus moderne aiderait vos visiteurs à passer à l\'action.', nl: 'Uw site heeft een goede basis, en een modernere opmaak zou bezoekers sneller over de streep trekken.', en: 'Your site has good bones, and modernizing the layout could make it easier for visitors to convert.' },
+  phone: { fr: 'Un rafraîchissement le mettrait au niveau de ce qu\'on attend aujourd\'hui sur GSM et en vitesse.', nl: 'Een opfrisbeurt brengt hem op het niveau dat mensen vandaag verwachten op gsm en qua snelheid.', en: 'A refresh would help bring the design in line with current mobile and speed expectations.' },
+  trust: { fr: 'Mettre à jour quelques pages clés renforcerait la confiance et votre visibilité sur Google.', nl: 'Enkele belangrijke pagina\'s vernieuwen zou het vertrouwen en uw zichtbaarheid in Google versterken.', en: 'Updating a few core pages could improve trust and search visibility.' },
+};
+const softKey = (g) => (g === 'look' ? 'look' : g === 'phone' || g === 'speed' ? 'phone' : 'trust');
+
+export function email(b, me) {
+  const top = b.findings.filter((x) => !x.opinion).slice(0, 2); const c = SITE_CASES[b.reason] || SITE_CASES.none; const soft = SOFT[softKey((top[0] || {}).group)]; const book = (SECTOR[b.sector] || SECTOR.other).job === 'booking';
+  const sees = (l) => top.map((x) => `- ${cap(x.say[l])}`).join('\n');
+  const T = {
+    fr: { subject: `${b.name} : votre site internet`, body: hasSite(b) ? `Bonjour,\n\nJe m'appelle ${me.name}, je crée des sites pour des entreprises à Bruxelles.\n\nJe suis allé sur votre site${top.length ? ` et j'ai remarqué ceci :\n${sees('fr')}\n\n` : '. '}${soft.fr}\n\nJe peux vous préparer une première version et vous la montrer en vidéo, sans engagement. Je vous l'envoie ?` : `Bonjour,\n\nJe m'appelle ${me.name}, je crée des sites pour des entreprises à Bruxelles.\n\nJ'ai cherché ${b.name} en ligne, et ${c.fr}.\n\nJe peux vous préparer une première version simple et moderne, avec vos services, vos photos${book ? ' et la prise de rendez-vous en ligne' : ' et un moyen facile de vous contacter'}, et vous la montrer en vidéo, sans engagement. Je vous l'envoie ?` },
+    nl: { subject: `${b.name}: uw website`, body: hasSite(b) ? `Dag,\n\nIk ben ${me.name} en ik maak websites voor bedrijven in en rond Brussel.\n\nIk was op uw site${top.length ? ` en dit viel me op:\n${sees('nl')}\n\n` : '. '}${soft.nl}\n\nIk kan een eerste versie maken en die in een korte video tonen, zonder verplichting. Mag ik die doorsturen?` : `Dag,\n\nIk ben ${me.name} en ik maak websites voor bedrijven in en rond Brussel.\n\nIk zocht ${b.name} online, en ${c.nl}.\n\nIk kan een eerste versie maken, eenvoudig en modern, met uw diensten, uw foto's${book ? ' en online afspraken' : ' en een makkelijke manier om u te contacteren'}, en die in een korte video tonen, zonder verplichting. Mag ik die doorsturen?` },
+    en: { subject: `${b.name}: your website`, body: hasSite(b) ? `Hello,\n\nMy name is ${me.name} and I build websites for businesses in Brussels.\n\nI was on your site${top.length ? ` and noticed this:\n${sees('en')}\n\n` : '. '}${soft.en}\n\nI can make a first version and show it to you in a short video, with no commitment. Shall I send it?` : `Hello,\n\nMy name is ${me.name} and I build websites for businesses in Brussels.\n\nI was looking for ${b.name} online, and ${c.en}.\n\nI can make a first version, simple and modern, with your services, your photos${book ? ' and online booking' : ' and an easy way to contact you'}, and show it to you in a short video, with no commitment. Shall I send it?` },
+  };
+  const end = { fr: '\n\nSi vous ne souhaitez pas recevoir d\'autres messages de ma part, répondez simplement « non merci ».\n\nBien à vous,', nl: '\n\nWilt u geen berichten meer van mij, antwoord dan gewoon "nee bedankt".\n\nMet vriendelijke groeten,', en: '\n\nIf you would rather not hear from me again, just reply "no thanks".\n\nKind regards,' };
+  for (const l of ['fr', 'nl', 'en']) T[l].body += end[l]; return T;
+}
+
+/** Everything Claude needs to build the first draft while the owner waits for the video. Only facts, nothing invented. */
+export function brief(b) {
+  const s = SECTOR[b.sector] || SECTOR.other; const f = b.facts; const need = { booking: 'a booking or appointment request, visible on the first screen', prices: 'services with prices', hours: 'opening hours', form: 'a short quote or contact form', gallery: 'a gallery of their work', menu: 'the menu as a normal page, not a PDF', timetable: 'a timetable' };
+  return [`Build a one-page website draft for a real business. I will film it and send it to the owner in 10 minutes.`, ``, `Business: ${b.name}`, `Kind: ${s.label}${b.category ? ` (${String(b.category).replace(/_/g, ' ')})` : ''}`, `Address: ${[b.address, [b.postcode, b.locality].filter(Boolean).join(' ')].filter(Boolean).join(', ') || 'ask me'}`, `Phone: ${b.phone_show || 'ask me'}`, b.hours ? `Opening hours (OpenStreetMap, to confirm): ${b.hours}` : '', b.site && hasSite(b) ? `Current site: ${b.site} (take the real texts, services and photos from here)` : b.site && b.reason !== 'social' ? `Old web address, does not work any more: ${b.site}` : '', b.socials.length ? `Social or booking pages: ${b.socials.join(' , ')}` : '', f?.desktop?.desc ? `How they describe themselves: ${f.desktop.desc}` : '', ``, `The site must have: tap-to-call button, ${s.wants.map((w) => need[w]).filter(Boolean).join(', ')}, map or address, works perfectly on a phone.`, b.findings.length ? `What it must fix compared to today: ${b.findings.slice(0, 5).map((x) => x.title.toLowerCase()).join('; ')}.` : '', `Language: ${b.lang === 'nl' ? 'Dutch' : 'French'} first.`, `Do not invent prices, reviews, names or services. Where something is missing, leave a clear placeholder and tell me.`].filter((x) => x !== '').join('\n');
+}

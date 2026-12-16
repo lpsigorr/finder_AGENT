@@ -1,0 +1,22 @@
+{
+  "name": "finder-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Finds Belgian businesses that need a website or a better one, checks them, and hands Igor a call list.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/cli.js app",
+    "find": "node --disable-warning=ExperimentalWarning src/cli.js run",
+    "check": "node --disable-warning=ExperimentalWarning src/cli.js check",
+    "doctor": "node --disable-warning=ExperimentalWarning src/cli.js doctor",
+    "setup": "npm install && npx playwright install chromium",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "@duckdb/node-api": "1.4.5-r.1",
+    "playwright": "1.63.0"
+  }
+}

@@ -1,0 +1,72 @@
+// End to end: the whole run against the small fake internet in sites.js, with the real hidden browser.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs'; import path from 'node:path';
+import { start } from './sites.js';
+import { spawnSync } from 'node:child_process';
+
+if (!process.env.FINDER_CHILD) { // node reads extra certificates only at startup, so the suite restarts itself once
+  const net = await start(); const { spawn } = await import('node:child_process');
+  test('fake internet suite', { timeout: 600000 }, async () => {
+    const code = await new Promise((r) => { const c = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', new URL(import.meta.url).pathname], { env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/proxy/i.test(k))), NODE_TEST_CONTEXT: '', FINDER_CHILD: '1', NODE_EXTRA_CA_CERTS: net.ca, FINDER_TEST_MAP: JSON.stringify(net.map), FINDER_DATA: path.join(net.dir, 'data'), FINDER_CONFIG: path.join(net.dir, 'data', 'c.json'), FIRECRAWL_API_KEY: '', ANTHROPIC_API_KEY: '' }, stdio: 'inherit' }); c.on('exit', r); });
+    net.stop(); assert.equal(code, 0);
+  });
+} else {
+  const { probe, findSite } = await import('../src/website.js'); const { audit, closeBrowser } = await import('../src/audit/audit.js'); const { findings, decide } = await import('../src/score.js'); const { SECTOR } = await import('../src/sectors.js'); const P = await import('../src/pipeline.js'); const db = await import('../src/db.js'); const { loadConfig } = await import('../src/config.js'); const { readDirectory, parseText } = await import('../src/sources/list.js'); const A = await import('../src/actions.js'); const { callScript, email, brief } = await import('../src/pitch.js');
+  after(closeBrowser);
+  const look = async (host, sector) => { const p = await probe(host); const a = await audit(p.finalUrl, { id: 'abc123', wants: SECTOR[sector].wants }); assert.equal(a.state, 'ok', `${host}: ${a.why}`); const l = findings(a.facts, sector, { certWhy: p.certWhy, has: a.has }); return { a, l, ids: l.map((x) => x.id), v: decide(l) }; };
+  const is = (host, state) => test(`${host} is ${state}`, async () => { const p = await probe(host); assert.equal(p.state, state, p.why); });
+  is('salongood.test', 'live'); is('parked.test', 'parked'); is('building.test', 'building'); is('error.test', 'dead'); is('gone.test', 'dead'); is('nowhere.test', 'dead'); is('blocked.test', 'blocked'); is('badcert.test', 'badcert'); is('loop.test', 'dead'); is('flaky.test', 'live'); is('cookieloop.test', 'live');
+
+  for (const [h, s] of [['salongood.test', 'hair'], ['peintregood.test', 'trade'], ['lategood.test', 'hair'], ['widget.test', 'beauty'], ['tricky.test', 'hair']]) test(`${h} is left alone`, { timeout: 120000 }, async () => { const r = await look(h, s); assert.equal(r.v.verdict, 'fine', JSON.stringify(r.l, null, 1)); });
+  const not = (host, sector, ids) => test(`${host} is not accused of ${ids}`, { timeout: 120000 }, async () => { const r = await look(host, sector); for (const i of ids) assert.ok(!r.ids.includes(i), JSON.stringify(r.l.find((x) => x.id === i))); });
+  not('rdvframe.test', 'hair', ['no_booking', 'form_only']); not('splash.test', 'trade', ['thin', 'no_form', 'no_phone', 'no_gallery']); not('words.test', 'therapy', ['placeholder', 'covid', 'no_phone', 'no_booking']); not('words.test', 'hair', ['no_hours']); not('forms.test', 'trade', ['no_form']); not('contact503.test', 'trade', ['no_form', 'no_phone']); not('burger.test', 'trade', ['no_form', 'no_phone', 'no_gallery']);
+  not('flags.test', 'wellness', ['no_booking', 'thin', 'no_phone']); not('appbook.test', 'hair', ['no_booking']); not('tapmenu.test', 'hair', ['no_booking']); not('shadow.test', 'tattoo', ['no_booking', 'thin', 'no_photos', 'no_phone']);
+  test('a number next to a VAT number is read correctly', async () => { const r = await look('words.test', 'therapy'); assert.match(r.a.facts.phone.phoneText[0], /\(02\) 123 45 67/); assert.equal(r.a.facts.phone.phoneText.length, 1); });
+  test('a page that freezes the browser is given up', { timeout: 120000 }, async () => { const a = await audit('https://frozen.test/', { id: 'abc124', wants: [] }); assert.equal(a.state, 'unsure'); const b = await audit('https://alerts.test/', { id: 'abc125', wants: [] }); assert.equal(b.state, 'ok', b.why); });
+  const has = (host, sector, want, not = []) => test(`${host} shows ${want}`, { timeout: 120000 }, async () => { const r = await look(host, sector); for (const w of want) assert.ok(r.ids.includes(w), `${w} missing in ${JSON.stringify(r.l, null, 1)}`); for (const n of not) assert.ok(!r.ids.includes(n), `${n} should not be there: ${JSON.stringify(r.l.find((x) => x.id === n))}`); assert.equal(r.v.verdict, 'call'); });
+  has('nobook.test', 'hair', ['no_booking'], ['not_mobile', 'dated', 'no_https', 'sideways']); has('telbook.test', 'hair', ['no_booking']); has('rdvcall.test', 'hair', ['no_booking']); has('keylink.test', 'optician', ['broken_links']); has('salonamelia.test', 'hair', ['no_booking']);
+  has('old2009.test', 'garage', ['not_mobile', 'dated', 'no_https', 'title', 'broken_links', 'no_booking', 'fuzzy', 'no_tap_call']); has('sideways.test', 'trade', ['sideways'], ['not_mobile', 'no_form', 'no_https']);
+  has('stale.test', 'beauty', ['covid', 'placeholder', 'broken_images', 'copyright'], ['no_booking']);
+  test('broken links are found and named', async () => { const r = await look('brokenlink.test', 'trade'); const b = r.l.find((x) => x.id === 'broken_links'); assert.match(b.seen, /Nos services/); assert.match(b.seen, /quipe/); assert.equal(r.a.facts.brokenLinks.length, 2); });
+
+  test('finding a website nobody listed', async () => {
+    const z = await findSite({ name: 'Atelier Zébulon', phone: '+32470123456', postcode: '1050', address: 'Chaussée de Wavre 10', socials: [] }); assert.equal(z.state, 'live'); assert.equal(z.how, 'name check');
+    const l = await findSite({ name: 'Boulangerie Lune', phone: '+3221112233', postcode: '1060', address: 'Rue X', socials: [] }); assert.equal(l.state, 'none'); assert.match(l.maybe, /boulangerielune/);
+    const f = await findSite({ name: 'Chez Rien', socials: ['https://instagram.com/x'] }); assert.equal(f.state, 'social'); const d = await findSite({ name: 'Mort', listed_site: 'http://nowhere.test', socials: ['https://instagram.com/x'] }); assert.equal(d.state, 'dead'); assert.equal((await findSite({ name: 'Fb', listed_site: 'http://tofb.test', socials: [] })).state, 'social');
+  });
+  test('a web search finds the site, and never mistakes a directory for it', async () => { const keys = { firecrawl: 'k' }; const a = await findSite({ name: 'Zqx Mystere', phone: '+3221234567', postcode: '1060', socials: [] }, { keys }); assert.equal(a.state, 'live'); assert.match(a.url, /peintregood/); assert.equal(a.how, 'web search'); const b = await findSite({ name: 'Zqx Autre', phone: '+3229998877', socials: [] }, { keys }); assert.equal(b.state, 'none'); assert.equal(b.searched, true); });
+  test('a directory page gives the outside websites', async () => { const r = await readDirectory('https://directory.test/'); assert.equal(r.length, 2); assert.equal(r[0].name, 'Salon Good'); await assert.rejects(readDirectory('https://directory.test/private/x'), /asks automated tools/); await assert.rejects(readDirectory('https://www.goldenpages.be/search/x/'), /forbids automated copying/); });
+
+  test('a full run', { timeout: 300000 }, async () => {
+    const cfg = loadConfig(); const list = `Name;Website;Phone;Postcode;Sector
+Salon Good Coiffure;salongood.test;02 123 45 67;1060;hair
+Barber Nobook;nobook.test;;1050;hair
+Garage Peeters;old2009.test;;1070;garage
+Boutique Vente;shop.test;02 555 44 33;1000;maker
+Chez Vide;;0470 11 22 33;1060;hair
+Sans Contact;;;1060;hair
+Site Mort;nowhere.test;0470 99 88 77;1080;trade
+Bloque;blocked.test;0470 99 88 00;1080;trade
+Lent;error.test;0470 99 88 01;1080;trade
+Trompé;someoneelse.test;0470 99 88 02;1080;restaurant
+Double;;0470 11 22 33;1090;beauty`;
+    const r = P.ingest(parseText(list), { cfg, strict: false }); assert.equal(r.added, 10, JSON.stringify(r)); assert.equal(r.merged, 1);
+    assert.equal(await P.runOnce({ collectFirst: false }), 'done', P.state.error); const g = (n) => db.hydrate(db.get('SELECT * FROM biz WHERE name=?', n)); const st = Object.fromEntries(db.all('SELECT name,stage,reason,note,verdict FROM biz').map((x) => [x.name, `${x.stage}/${x.reason}`]));
+    assert.equal(st['Salon Good Coiffure'], 'fine/site', JSON.stringify(g('Salon Good Coiffure').findings)); assert.equal(st['Barber Nobook'], 'lead/site'); assert.equal(g('Barber Nobook').phone, '+3221234567', 'phone taken from the site'); assert.equal(st['Garage Peeters'], 'lead/site'); assert.equal(g('Boutique Vente').stage, 'out'); assert.match(g('Boutique Vente').note, /web shop/); assert.equal(st['Chez Vide'], 'lead/none'); assert.equal(g('Chez Vide').sure, 'check'); assert.equal(g('Sans Contact').stage, 'out'); assert.equal(st['Site Mort'], 'lead/dead'); assert.equal(st.Bloque, 'look/blocked'); assert.equal(st.Lent, 'lead/dead'); assert.equal(g('Trompé').stage, 'look', JSON.stringify(g('Trompé').note));
+    for (const b of A.list('call')) { const full = { ...db.biz(b.id), lang: 'fr' }; for (const l of ['fr', 'nl', 'en']) { const s = callScript(full, cfg.me)[l]; assert.equal(s.length, 5); const t = s.join(' ') + email(full, cfg.me)[l].body + brief(full); assert.doesNotMatch(t, /undefined|null|\[object|—/, b.name); } } 
+    for (const n of ['Garage Peeters']) for (const s of Object.values(g(n).shots)) assert.ok(fs.statSync(path.join(process.env.FINDER_DATA, 'shots', s)).size > 1000);
+    assert.equal(P.nextUp(50, cfg).length, 0, 'nothing is checked twice'); P.state.kept = 9; const again = await P.runOnce({ collectFirst: false }); assert.equal(again, 'done'); assert.equal(P.state.kept, 0);
+  });
+  test('a server that was only busy is not called dead', { timeout: 120000 }, async () => { P.ingest(parseText('Garage Occupe, busy.test, 0472 00 00 01, 1070'), { cfg: loadConfig(), strict: false }); const b = db.get("SELECT id FROM biz WHERE name='Garage Occupe'"); await P.runOnce({ ids: [b.id] }); assert.notEqual(db.biz(b.id).reason, 'dead'); });
+  test('when the connection drops nobody is judged', { timeout: 60000 }, async () => {
+    P.ingest(parseText(Array.from({ length: 40 }, (_, i) => `Coupure ${i} zed, 0473 00 ${String(1000 + i)}, 1060`).join('\n')), { cfg: loadConfig(), strict: false }); const before = A.counts().call; globalThis.FINDER_OFFLINE = false; const p = P.runOnce({ collectFirst: false }); globalThis.FINDER_OFFLINE = false; const iv = setInterval(() => { if (P.state.phase === 'Checking websites') globalThis.FINDER_OFFLINE = true; }, 0); setTimeout(() => { globalThis.FINDER_OFFLINE = true; }, 1); const end = await p; clearInterval(iv); globalThis.FINDER_OFFLINE = false; assert.equal(end, 'failed'); assert.match(P.state.error, /connection|internet/i); assert.equal(A.counts().call, before);
+    const r = await P.runOnce({ collectFirst: false, target: 500 }); assert.equal(r, 'done'); assert.ok(A.counts().call >= before + 40);
+  });
+  test('check again keeps the lead when it cannot be checked, and undo brings everything back', { timeout: 120000 }, async () => {
+    const id = db.get("SELECT id FROM biz WHERE name='Garage Peeters'").id; const was = db.biz(id); A.act(id, 'recheck'); globalThis.FINDER_OFFLINE = true; await P.runOnce({ ids: [id] }); globalThis.FINDER_OFFLINE = false; assert.equal(db.biz(id).stage, 'lead'); assert.ok(A.list('call').some((b) => b.id === id));
+    A.act(id, 'hassite', { url: 'salongood.test' }); await P.runOnce({ ids: [id] }); const u = A.act(id, 'undo'); assert.equal(u.stage, 'lead'); assert.equal(u.findings.length, was.findings.length); assert.equal(u.score, was.score);
+  });
+  test('you say they do have a site', { timeout: 120000 }, async () => { const id = db.get("SELECT id FROM biz WHERE name='Chez Vide'").id; A.act(id, 'hassite', { url: 'peintregood.test' }); assert.equal(await P.runOnce({ ids: [id] }), 'checked'); assert.notEqual(db.biz(id).stage, 'new'); assert.notEqual(db.biz(id).reason, 'none'); });
+  test('stop works and nothing is lost', { timeout: 60000 }, async () => { const cfg = loadConfig(); P.ingest(parseText(Array.from({ length: 300 }, (_, i) => `Stopper ${'abcdefghijkl'[i % 12]}x${i} zorro, 0471 00 ${String(1000 + i)}, 1060`).join('\n')), { cfg, strict: false }); const p = P.runOnce({ collectFirst: false }); setTimeout(() => P.stop(), 5); assert.equal(await p, 'stopped'); assert.ok(!P.state.running); assert.ok(P.state.done < 300); assert.ok(P.nextUp(400, cfg).length > 100); });
+}

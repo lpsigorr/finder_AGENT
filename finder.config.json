@@ -24,11 +24,11 @@
     "model": "claude-haiku-5-5",
     "maxPerRun": 60
   },
-  "vault": "/Users/igorlopesoliveira/Desktop/Personal/OBSIDIAN/business_finder",
   "mode": "trades",
   "trades": {
     "kinds": [],
-    "dailyTarget": 30,
+    "dailyTarget": 10,
     "proof": false
-  }
+  },
+  "vault": "/Users/igorlopesoliveira/Desktop/Personal/OBSIDIAN/business_finder"
 }

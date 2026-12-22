@@ -20,7 +20,7 @@ export const KINDS = [
 ];
 export const KIND = Object.fromEntries(KINDS.map((k) => [k.id, k]));
 export const TRADE_SECTORS = ['roofing', 'trade', 'repair', 'cleaning'];
-const NOT_TRADE = /\b(creche|nursery|bavoir|accueillant\w*|garderie|huissiers?|\w*deurwaarder\w*|art expertise|expert comptable|museum|musee|formation|academy|school|ecole|syndic|immo\w*|magasin|shop|store|showroom|museum|galerie|architect\w*|ingenieur\w*|bureau d etudes?|etude|\w*tuinarchitect\w*|landschaps\w*|communale?|gemeentelijk\w*|zwembad|bains|ecoliers|fonds social|nato|childcare|titres services|intro bouw)\b/;
+const NOT_TRADE = /\b(creche|nursery|bavoir|accueillant\w*|garderie|huissiers?|\w*deurwaarder\w*|art expertise|expert comptable|museum|musee|formation|academy|school|ecole|syndic|immo\w*|magasin|shop|store|showroom|museum|galerie|architect\w*|landscape design\w*|ingenieur\w*|bureau d etudes?|etude|\w*tuinarchitect\w*|landschaps\w*|communale?|gemeentelijk\w*|zwembad|bains|ecoliers|fonds social|nato|childcare|titres services|intro bouw)\b/;
 // Groups with a switchboard: the boss is not the one missing calls.
 const BIG = /\b(besix|cfe|eiffage|strabag|jan de nul|willemen|cordeel|democo|louis de waele|matexi|thomas (et|&) piron|jacques delens|valens|cit blaton|blaton|bpc|interbuild|stadsbader|kone|schindler|otis|tk elevator|thyssen\w*|engie|equans|cofely|veolia|spie|imtech|daikin|viessmann|bulex|vaillant|verisure|securitas|velux|knauf|gyproc|sibelga|vivaqua|luminus|rentokil|anticimex|homeserve|homegrade)\b/;
 

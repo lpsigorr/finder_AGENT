@@ -40,10 +40,10 @@ export function applyRules() {
   });
   return n;
 }
-/** "No website" leads that never got a web search (no key yet, or the search service was busy) are verified in the next run. */
+/** Leads without a working website that never got a web search, or only the older and weaker one, are verified in the next run. q: 2 marks the current search. */
 export function searchOld(cfg) {
   if (!cfg.keys.firecrawl) return 0;
-  return Number(db.run(`UPDATE biz SET prio=1 WHERE status='none' AND touched_at IS NULL AND stage='lead' AND sure='check' AND reason IN ('none','social') AND findings NOT LIKE '%"searched":true%'`).changes);
+  return Number(db.run(`UPDATE biz SET prio=1 WHERE status='none' AND touched_at IS NULL AND stage='lead' AND reason IN ('none','social','dead','parked','building') AND findings NOT LIKE '%"q":2%'`).changes);
 }
 async function collect(cfg, mode) {
   const main = cfg.skipSectors.join() + '|' + cfg.onlySectors.join(); if (mode === 'trades') cfg = { ...cfg, skipSectors: [], onlySectors: TRADE_SECTORS };
@@ -91,7 +91,19 @@ export function nextTrades(n, cfg) {
   const out = own.slice(0, n); const ls = [...lanes.values()]; for (let i = 0; out.length < n && ls.some((l) => i < l.length); i++) for (const l of ls) if (l[i] && out.length < n) out.push(l[i]);
   return out.map((r) => r.id);
 }
-export const searchOldTrades = (cfg) => (cfg.keys.firecrawl ? Number(db.run(`UPDATE biz SET t_prio=1 WHERE status='none' AND t_stage='lead' AND t_sure='check' AND t_reason IN ('none','social') AND t_findings NOT LIKE '%"searched":true%'`).changes) : 0);
+const T_RULES = 2; // the same for the Trades list
+export function applyTradeRules() {
+  if ((db.kv.get('trade rules') || 0) >= T_RULES) return 0; let n = 0;
+  db.tx(() => {
+    for (const r of db.all("SELECT id,name,sector,category,t_kind,t_stage,owner_from FROM biz WHERE t_kind<>'' AND status='none'")) {
+      const k = kindOf(r); if (k !== r.t_kind) db.run(`UPDATE biz SET t_kind=?${k ? '' : ", t_stage='out', t_prio=0, t_note='Not a building trade'"} WHERE id=?`, k, r.id);
+      if (k && (['lead', 'look'].includes(r.t_stage) || (r.t_stage === 'fine' && r.owner_from === 'their website'))) { db.run('UPDATE biz SET t_prio=1 WHERE id=?', r.id); n++; }
+    }
+    db.kv.set('trade rules', T_RULES);
+  });
+  return n;
+}
+export const searchOldTrades = (cfg) => (cfg.keys.firecrawl ? Number(db.run(`UPDATE biz SET t_prio=1 WHERE status='none' AND t_stage='lead' AND t_reason IN ('none','social','dead','parked','building') AND t_findings NOT LIKE '%"q":2%'`).changes) : 0);
 
 /** The Trades check: the same visit, judged on what happens to a customer when the boss cannot pick up. Writes only its own columns. */
 export async function checkTrade(id, cfg) {
@@ -103,7 +115,8 @@ export async function checkTrade(id, cfg) {
   if (!['live', 'badcert'].includes(site.state) && !(await netOk())) throw Object.assign(new Error('No internet connection'), { offline: true });
   if (site.state === 'dead' && !/no longer exists|not a valid/.test(site.why || '')) { const open = await opensInBrowser(site.url); if (open) site = { ...site, state: 'live', url: open }; }
   const twin = (p, root) => (p && db.get(`SELECT name FROM biz WHERE phone=? AND id<>? AND (t_stage='lead' OR status<>'none')`, p, id)) || (root && db.get(`SELECT name FROM biz WHERE t_site LIKE ? AND id<>? AND (t_stage='lead' OR status<>'none')`, `%//%${root}/%`, id));
-  const owner = (text) => { if (b.owner) return {}; const o = findOwner(b, text); return o ? { owner: o.name, owner_from: o.from } : {}; };
+  // A name read on their site is read again: the site is the source, and an earlier reading may have been wrong.
+  const owner = (text) => { if (b.owner && !(text && b.owner_from === 'their website')) return {}; const o = findOwner(b, text); return o ? { owner: o.name, owner_from: o.from } : b.owner ? { owner: null, owner_from: null } : {}; };
   // Only for real leads, and only while there are searches left: is this one paying for requests?
   const bobex = async () => { if (b.t_bobex != null) return b.t_bobex; if (!cfg.keys.firecrawl || searchOff || searches >= cfg.maxSearchesPerRun * 0.7) return null; searches++; try { return (await onBobex(b, cfg.keys.firecrawl)) || ''; } catch (e) { searchOff = true; say(`Web search switched off for this run: ${e.message}`); return null; } };
   const deliver = async (nb, stage, reach, siteList, offer, f, patch) => {
@@ -114,9 +127,11 @@ export async function checkTrade(id, cfg) {
     const end = stage || (v.verdict === 'call' ? 'lead' : v.verdict); return finish(end, { ...patch, ...(paid == null ? {} : { t_bobex: paid }), t_offer: offer, t_need: v.need, t_score: Math.max(0, rankTrade(nb, v.need) - (patch.t_sure === 'check' ? 10 : 0)), t_findings: list });
   };
   const missing = () => {
-    const c = SITE_CASES[site.state]; const sure = site.searched && !site.maybe ? 'sure' : ['none', 'social'].includes(site.state) ? 'check' : 'sure';
-    const note = [site.maybe ? `Possible website, look first: ${site.maybe}` : '', site.why && site.state !== 'social' ? `${hostOf(site.url)}: ${site.why}` : ''].filter(Boolean).join('. ');
-    return deliver(b, 'lead', reachFindings(b, null), [{ id: site.state, searched: !!site.searched, group: 'site', level: 3, points: 40, title: c.title, seen: note || (site.searched ? 'Checked the listing, likely web addresses and a web search' : 'Checked the listing and the likely web addresses'), say: { fr: c.fr, nl: c.nl, en: c.en } }], 'both', null, { t_reason: site.state, t_sure: sure, t_site: site.url || null, t_good: [], t_facts: null, t_shots: {}, t_note: note, ...owner('') });
+    const c = SITE_CASES[site.state]; const had = ['dead', 'parked'].includes(site.state); const lost = site.searched && site.trace === '';
+    // A site that is gone and nobody who mentions them any more: they may have stopped. That is a look on Google first, not a call.
+    const gone = had && lost && !site.maybe; const sure = site.searched && !site.maybe && !lost && !(had && !site.trace) ? 'sure' : 'check';
+    const note = [site.maybe ? `Possible website, look first: ${site.maybe}` : '', site.why && site.state !== 'social' ? `${hostOf(site.url)}: ${site.why}` : '', gone ? 'A web search finds no trace of them either, so they may have stopped. Look at the Google profile before you call' : lost ? 'A web search finds no trace of them. Check that they still exist' : had && !site.trace ? 'They may have a new address' : had ? `Still listed on ${hostOf(site.trace)}` : ''].filter(Boolean).join('. ');
+    return deliver(b, gone ? 'look' : 'lead', reachFindings(b, null), [{ id: site.state, searched: !!site.searched, q: site.searched ? 2 : 1, group: 'site', level: 3, points: 40, title: c.title, seen: note || (site.searched ? 'Checked the listing, likely web addresses and a web search' : 'Checked the listing and the likely web addresses'), say: { fr: c.fr, nl: c.nl, en: c.en } }], 'both', null, { t_reason: site.state, t_sure: sure, t_site: site.url || null, t_good: [], t_facts: null, t_shots: {}, t_note: note, ...owner('') });
   };
   if (SITE_CASES[site.state]) return missing();
   const unsure = (why) => ((b.t_tries || 0) >= 2 ? finish('look', { t_reason: 'unsure', t_site: site.url, t_need: 40, t_score: rankTrade(b, 40), t_note: `${why}, three times on different days. Open it yourself.`, t_findings: [] }) : finish('retry', { t_tries: (b.t_tries || 0) + 1, t_reason: 'unsure', t_note: why }));
@@ -165,7 +180,7 @@ export async function checkOne(id, cfg) {
     const d = twin(b.phone, null); if (d) return finish('out', { verdict: 'out', note: `Same phone number as ${d.name}` });
     const c = SITE_CASES[site.state]; const sure = site.searched && !site.maybe ? 'sure' : 'check';
     const note = [site.maybe ? `Possible website, look first: ${site.maybe}` : '', site.why && site.state !== 'social' ? `${hostOf(site.url)}: ${site.why}` : '', site.state === 'social' && site.why ? site.why : ''].filter(Boolean).join('. ');
-    return finish('lead', { verdict: 'call', reason: site.state, site: site.url || null, need: c.need, score: Math.max(0, rank(b, c.need) - (sure === 'check' && ['none', 'social'].includes(site.state) ? 14 : 0)), sure, findings: [{ id: site.state, searched: !!site.searched, group: 'site', level: 3, points: c.need, title: c.title, seen: note || (site.searched ? 'Checked the listing, likely web addresses and a web search' : 'Checked the listing and the likely web addresses'), say: { fr: c.fr, nl: c.nl, en: c.en } }], good: [], facts: null, shots: {}, note });
+    return finish('lead', { verdict: 'call', reason: site.state, site: site.url || null, need: c.need, score: Math.max(0, rank(b, c.need) - (sure === 'check' && ['none', 'social'].includes(site.state) ? 14 : 0)), sure, findings: [{ id: site.state, searched: !!site.searched, q: site.searched ? 2 : 1, group: 'site', level: 3, points: c.need, title: c.title, seen: note || (site.searched ? 'Checked the listing, likely web addresses and a web search' : 'Checked the listing and the likely web addresses'), say: { fr: c.fr, nl: c.nl, en: c.en } }], good: [], facts: null, shots: {}, note });
   };
   if (SITE_CASES[site.state]) return missing();
   if (site.state === 'unsure') return b.tries >= 2 ? finish('look', { verdict: 'look', reason: 'unsure', site: site.url, need: 40, score: rank(b, 40), note: `${site.why}, three times on different days. Open it yourself.`, findings: [] }) : finish('retry', { tries: b.tries + 1, reason: 'unsure', note: site.why });
@@ -214,9 +229,9 @@ export async function runOnce({ collectFirst = true, ids = null, target, max, mo
   const rid = Number(db.run('INSERT INTO runs(started,state) VALUES(?,?)', state.startedAt, 'running').lastInsertRowid); target ??= T ? cfg.trades.dailyTarget : cfg.dailyTarget; max ??= cfg.maxChecksPerRun; let end = ids ? 'checked' : 'done';
   try {
     if (cfg.problem) say(cfg.problem); if (!(await netOk())) throw new Error('No internet connection. Connect and press Start again.');
-    if (T) { sortTrades(); const u = ids ? 0 : searchOldTrades(cfg); if (u) say(`${u} trades without a website had no web search yet. They are verified first.`); }
+    if (T) { sortTrades(); const again = ids ? 0 : applyTradeRules(); if (again) say(`The checks were improved. ${again} trades judged earlier are looked at again first.`); const u = ids ? 0 : searchOldTrades(cfg); if (u && !again) say(`${u} trades without a working website are searched for again first.`); }
     const redo = applyRules(); if (redo && !ids && !T) say(`The checks were improved. ${redo} businesses judged earlier are looked at again first.`);
-    const unproven = ids || T ? 0 : searchOld(cfg); if (unproven) say(`${unproven} "no website" leads that had no web search yet are verified first.`);
+    const unproven = ids || T ? 0 : searchOld(cfg); if (unproven) say(`${unproven} leads without a working website are searched for again first.`);
     await getBrowser(); if (collectFirst && !ids) { await collect(cfg, mode); if (T) sortTrades(); }
     const queue = ids || (T ? nextTrades : nextUp)(max, cfg); state.total = queue.length; state.phase = 'Checking websites';
     if (!queue.length && !state.stopping) say('Nothing left to check here. Add an area or a sector in Settings, or paste a list.');

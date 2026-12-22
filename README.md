@@ -43,7 +43,7 @@ The database, the pictures and your keys stay in this folder.
 | Step | What happens |
 |---|---|
 | 1. Find | Reads every business in your area from Overture Maps and OpenStreetMap, both open data. Leaves out shops that need a web store, chains, public bodies, and businesses you cannot reach |
-| 2. Is there a website? | Tries the listed address, the email domain, 10 to 14 likely addresses and, with a key, a web search. A page counts only if their phone number or address is on it |
+| 2. Is there a website? | Tries the listed address, the email domain, 10 to 14 likely addresses and, with a key, a web search with their name, trade and phone number. A page counts only if their phone number or address is on it. In the Trades list, a business whose old site is gone and that no search result mentions goes to Quick look: it may have stopped |
 | 3. Visit | Opens the site on a phone first, then on a computer, then up to 5 pages that matter for that kind of business. A barber is checked for booking, a painter for a gallery and a quote form, a restaurant for its menu |
 | 4. Judge | Serious problem, or enough small ones: **To call**. In between: **Quick look**. Otherwise: **Fine sites**, not checked again for 180 days |
 

@@ -5,8 +5,8 @@ import { dayWord, nextWorkday } from './util.js';
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const backOn = (b) => dayWord(b.status === 'video' && b.callback_at ? b.callback_at : nextWorkday());
-/** Missed calls and reviews first, then the strongest measured problem. Never an AI opinion when there is a fact. */
-export const leadTrade = (b) => b.findings.find((x) => !x.opinion && x.level >= 2) || b.findings.find((x) => !x.opinion) || b.findings[0] || null;
+/** Missed calls and reviews first, then no working site, then what happens to a customer, and only then how the site looks. Never an AI opinion when there is a fact. */
+export const leadTrade = (b) => { const f = b.findings.filter((x) => !x.opinion); return f.find((x) => ['reviews', 'missed'].includes(x.id)) || f.find((x) => x.group === 'site') || f.find((x) => x.level === 3) || f.find((x) => x.group === 'reach') || f[0] || b.findings[0] || null; };
 const FALL = { fr: "je n'ai pas vu ce qui se passe pour le client quand vous ne pouvez pas répondre", nl: 'ik zag niet wat er gebeurt als u niet kunt opnemen', en: 'I could not see what happens for the customer when you cannot pick up' };
 const DOES = {
   system: { fr: "quand vous ne pouvez pas répondre, le client reçoit tout de suite un message, il décrit ses travaux avec des photos, et vous avez tout sur votre GSM", nl: 'als u niet kunt opnemen, krijgt de klant meteen een bericht, hij beschrijft het werk met foto\'s, en u hebt alles op uw gsm', en: 'when you cannot pick up, the customer gets a message right away, describes the job with photos, and you have it all on your phone' },

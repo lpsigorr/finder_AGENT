@@ -5,7 +5,7 @@ import { request, TLS_BAD, TLS_SOFT, testMap, isPrivateIp } from './net.js';
 import { ascii, hostOf, keyWords, nameWords, normName, parseEmail, rootDomain, sleep, cleanUrl } from './util.js';
 import { kindOfUrl } from './sources/common.js';
 
-const PARKED = /((this )?domain (name )?(is )?(for sale|available for|parked|has expired)|buy this domain|(nom de )domaine (est )?(à vendre|expiré|réservé|en vente|enregistré)|ce domaine (est|a été) (à vendre|en vente|enregistré|réservé|déposé|parqué)|(deze )?domeinnaam (is |werd )?(te koop|geregistreerd|gereserveerd)|sedoparking|parkingcrew|bodis\.com|hugedomains|\bdan\.com|afternic|site internet expiré|site expiré|website expired|account (has been )?suspended|ce site (n'est plus (actif|disponible|accessible)|est suspendu)|default (web )?(page|server page)|apache2 (ubuntu|debian) default|welcome to nginx|caddy works|index of \/|plesk (obsidian|onyx)|congratulations.{0,40}(new site|caddy)|domain not connected|looks like this domain isn.t connected|this site is currently unavailable|is registered (at|with|via|by) \w+|site (is )?not installed|site non installé|no website (is )?configured|web ?hosting (is )?(active|ready)|namecheap\.com\/market|the domain .{3,60} (is|has been) registered)/i;
+const PARKED = /((this )?domain (name )?(is )?(for sale|available for|parked|has expired)|buy this domain|(nom de )domaine (est )?(à vendre|expiré|réservé|en vente|enregistré)|ce domaine (est|a été) (à vendre|en vente|enregistré|réservé|déposé|parqué)|(deze )?domeinnaam (is |werd )?(te koop|geregistreerd|gereserveerd)|sedoparking|parkingcrew|bodis\.com|hugedomains|\bdan\.com|afternic|site internet expiré|site expiré|website expired|account (has been )?suspended|ce site (n'est plus (actif|disponible|accessible)|est suspendu)|default (web )?(page|server page)|apache2 (ubuntu|debian) default|welcome to nginx|caddy works|index of \/|plesk (obsidian|onyx)|congratulations.{0,40}(new site|caddy)|domain not connected|looks like this domain isn.t connected|this site is currently unavailable|is registered (at|with|via|by) \w+|site (is )?not installed|site non installé|no website (is )?configured|web ?hosting (is )?(active|ready)|namecheap\.com\/market|the domain .{3,60} (is|has been) registered|domaine est déjà enregistré|domain is already registered|domeinnaam is al geregistreerd|domain ist bereits registriert)/i;
 // "En construction" is also what a builder does, so the word must be about the site itself.
 const BUILDING = /((web)?site|page|boutique en ligne|webshop)\b[^.!?]{0,40}(under construction|en construction|in aanbouw|under maintenance|en maintenance|in onderhoud|en cours de (construction|cr[ée]ation|r[ée]alisation))|^\W*(under construction|en construction|in aanbouw|en maintenance)\b|site en cours de|(new|nouveau|nieuwe) (web)?site\b[^.!?]{0,40}(coming soon|bient[ôo]t|binnenkort)/i;
 const SOON = /\bcoming soon\b|\bbient[ôo]t\b|\bbinnenkort\b/i; // only proof when there is nothing else on the page
@@ -86,7 +86,16 @@ async function resolves(host) {
   return false;
 }
 const GAP = process.env.FINDER_TEST_MAP ? 50 : 6500; let queue = Promise.resolve(); let nextAt = 0;
-const webSearch = async (b, key) => (await ask1(`${b.name} ${b.address ? b.address.replace(/,.*$/, '') : ''} ${b.locality || 'Bruxelles'}`.trim(), key)).map((x) => x.url).filter(Boolean);
+// Tried on real businesses: name, what they do, Bruxelles and the phone number together find the site. Leave out one of them and the results are strangers.
+const DOES = { roofer: 'couvreur', plumber: 'plombier', heating: 'chauffagiste', electrician: 'électricien', locksmith: 'serrurier', carpenter: 'menuisier', painter: 'peintre', floors: 'carrelage', windows: 'châssis', garden: 'jardinier', renovation: 'rénovation',
+  roofing: 'couvreur', hair: 'coiffeur', tattoo: 'tatouage', beauty: 'institut de beauté', wellness: 'massage', petcare: 'toilettage', vet: 'vétérinaire', restaurant: 'restaurant', cafe: 'café', food: 'alimentation', catering: 'traiteur', garage: 'garage', repair: 'réparation', moving: 'déménagement', cleaning: 'nettoyage', maker: 'atelier', fitness: 'sport', driving: 'auto-école', lessons: 'cours', photo: 'photographe', design: 'architecte', realestate: 'immobilier', legal: 'avocat', finance: 'comptable', therapy: 'thérapeute', dental: 'cabinet médical', stay: 'chambres', optician: 'opticien', funeral: 'pompes funèbres' };
+export const searchWords = (b) => [b.name, DOES[b.t_kind] || DOES[b.sector] || '', 'Bruxelles', b.phone_show || (b.address || '').replace(/,.*$/, '')].filter(Boolean).join(' ');
+/** Does this search result talk about them? Their phone number, or their full name. Used to see whether a business still exists. */
+export function mentions(b, r) {
+  const t = ascii(`${r.title || ''} ${r.description || ''} ${decodeURIComponent((r.url || '').replace(/%(?![0-9a-f]{2})/gi, ''))}`).toLowerCase(); const digits = t.replace(/\(0\)/g, '').replace(/(\d)[\s./()-]+(?=\d)/g, '$1');
+  if (b.phone?.startsWith('+32') && digits.includes(b.phone.slice(3))) return true;
+  const w = keyWords(b.name); return w.join('').length >= 5 && new RegExp(`(^|[^a-z0-9])${w.join('[^a-z0-9]*')}([^a-z0-9]|$)`).test(t);
+}
 /** Is this one business a Bobex partner? One search by name; their list itself is never copied. */
 export async function onBobex(b, key) {
   const want = normName(b.name); if (want.length < 5) return null;
@@ -105,11 +114,11 @@ async function ask1(query, key) {
 }
 
 /**
- * Returns { state, url, probe, how, why, maybe, searched }.
+ * Returns { state, url, probe, how, why, maybe, searched, trace }. trace: where a web search still finds them, '' when nowhere, null when not known.
  * state: live | badcert | building | parked | dead | social | none | blocked | unsure
  */
 export async function findSite(b, { keys = {}, search = true, onWarn = () => {} } = {}) {
-  let bad = null; const seen = new Set(); const maybes = []; let searched = false;
+  let bad = null; const seen = new Set(); const maybes = []; let searched = false; let trace = null;
   const check = async (url, how, trusted) => {
     const root = rootDomain(url); if (!root || seen.has(hostOf(url))) return null; seen.add(hostOf(url));
     const p = await probe(url);
@@ -117,7 +126,7 @@ export async function findSite(b, { keys = {}, search = true, onWarn = () => {} 
       const k = kindOfUrl(p.finalUrl); if (k === 'social' || k === 'platform') return trusted ? { state: 'social', url: p.finalUrl, why: `the web address only forwards to ${hostOf(p.finalUrl)}` } : null;
       // Found by guessing or searching, but not readable from here: never forget it, Igor has to look.
       if (!trusted && p.text.length < 200) { if (how !== 'name check' || /\.(be|brussels|eu)$/.test(hostOf(url))) maybes.push(p.finalUrl || url); return null; }
-      if (!trusted) { const id = identity(b, p); if (id === 'no') return null; if (id === 'maybe' && how !== 'email domain') { maybes.push(p.finalUrl); return null; } }
+      if (!trusted) { const id = identity(b, p); if (id === 'no') return null; if (id === 'maybe' && how !== 'email domain') { if (/\.(be|brussels|eu)$/.test(hostOf(p.finalUrl)) || /\b(bruxelles|brussels?|belgi(que|e|um))\b/.test(ascii(p.text).toLowerCase())) maybes.push(p.finalUrl); return null; } }
       return { state: p.state, url: p.finalUrl, probe: p, how };
     }
     if (p.state === 'blocked' || p.state === 'unsure') { if (trusted) return { state: p.state, url: p.finalUrl || url, why: p.why, how, probe: p }; maybes.push(p.finalUrl || url); return null; }
@@ -132,13 +141,13 @@ export async function findSite(b, { keys = {}, search = true, onWarn = () => {} 
   if (mailDomain) { const h = await check(mailDomain, 'email domain', false); if (ok(h)) return { ...h, searched }; }
   for (const g of guesses(b)) { if (await resolves(g)) { const h = await check(g, 'name check', false); if (ok(h)) return { ...h, searched }; } }
   if (keys.firecrawl && search) {
-    try { for (const url of await webSearch(b, keys.firecrawl)) { // Judged on the front page: a directory can list their phone number, but not on its front page.
+    try { const found = (await ask1(searchWords(b), keys.firecrawl)).filter((x) => x.url); if (found.length) trace = found.find((x) => mentions(b, x))?.url || ''; for (const { url } of found) { // Judged on the front page: a directory can list their phone number, but not on its front page.
       const k = kindOfUrl(url); if (k === 'own' || k === 'builder') { const h = await check(new URL(url).origin + '/', 'web search', false); if (ok(h)) return { ...h, searched: true }; } } searched = true; } catch (e) { onWarn(e.message); }
   }
   // Worth showing only when the address resembles the name and is not for sale.
   const words = nameWords(b.name).filter((w) => w.length > 3); const maybe = maybes.find((u) => { const h = hostOf(u); return !PARK_HOST.test(h) && (!words.length || words.some((w) => h.replace(/-/g, '').includes(w))); }) || null;
-  if (pending) return { ...pending, maybe, searched };
-  if (bad) return { ...bad, maybe, searched };
+  if (pending) return { ...pending, maybe, searched, trace };
+  if (bad) return { ...bad, maybe, searched, trace };
   const social = b.socials?.[0];
-  return social ? { state: 'social', url: social, maybe, searched } : { state: 'none', maybe, searched };
+  return social ? { state: 'social', url: social, maybe, searched, trace } : { state: 'none', maybe, searched, trace };
 }

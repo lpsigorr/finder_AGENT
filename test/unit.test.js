@@ -89,6 +89,11 @@ test('the call opens with what costs them jobs, not with how the site looks', as
   const { leadTrade } = await import('../src/pitch-trades.js'); const x = (id, group, level) => ({ id, group, level }); const l = (...findings) => leadTrade({ findings })?.id;
   assert.equal(l(x('contrast', 'look', 2), x('weak_form', 'reach', 1)), 'weak_form'); assert.equal(l(x('not_mobile', 'look', 3), x('no_promise', 'reach', 1)), 'not_mobile'); assert.equal(l(x('missed', 'reach', 3), x('dead', 'site', 3)), 'missed'); assert.equal(l(x('no_form', 'reach', 3), x('dead', 'site', 3)), 'dead'); assert.equal(l(x('contrast', 'look', 2)), 'contrast'); assert.equal(l(), undefined);
 });
+test('names are written the way you say them', async () => {
+  const { said, scriptTrades } = await import('../src/pitch-trades.js');
+  for (const [a, b] of [['Hve Belgium - Installation Climatisation - Dépannage', 'Hve Belgium'], ['Zaoui Sprl', 'Zaoui'], ['Coloral (Peinture Palomo)', 'Coloral'], ['Batis-bel', 'Batis-bel'], ['Plomberie et Chauffage D\'Agostino', 'Plomberie et Chauffage D\'Agostino'], ['AK - Lift', 'AK - Lift'], ['Crt & Fils', 'Crt & Fils']]) assert.equal(said(a), b);
+  const s = scriptTrades({ name: 'Zaoui Sprl', findings: [], kind: 'roofer', phone_kind: 'mobile', status: 'none' }, { name: 'Igor Lopes' }); assert.match(s.fr[0], /bien Zaoui \?/); assert.match(s.nl[0], /met Zaoui\?/);
+});
 test('improved trade checks are applied once', async () => {
   const P = await import('../src/pipeline.js'); const mk = (name, o, p) => { db.upsert({ name, sector: 'trade', source: 'overture', postcode: '1050', ...o }); const id = db.get('SELECT id FROM biz WHERE name=?', name).id; db.update(id, { t_prio: 0, ...p }); return id; };
   const a = mk('Zz Landscape Design', { category: 'landscaping', phone: '+32471330001' }, { t_kind: 'garden', t_stage: 'lead' }); const b = mk('Zz Plombier', { category: 'plumbing', phone: '+32471330002' }, { t_kind: 'plumber', t_stage: 'lead' }); const c = mk('Zz Plombier Deux', { category: 'plumbing', phone: '+32471330003' }, { t_kind: 'plumber', t_stage: 'lead', status: 'video' }); const d = mk('Zz Plombier Trois', { category: 'plumbing', phone: '+32471330004' }, { t_kind: 'plumber', t_stage: 'fine', owner: 'Marc Ouvrier', owner_from: 'their website' });

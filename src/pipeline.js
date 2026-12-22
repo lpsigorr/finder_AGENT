@@ -97,13 +97,13 @@ export function nextTrades(n, cfg) {
   const out = own.slice(0, n); const ls = [...lanes.values()]; for (let i = 0; out.length < n && ls.some((l) => i < l.length); i++) for (const l of ls) if (l[i] && out.length < n) out.push(l[i]);
   return out.map((r) => r.id);
 }
-const T_RULES = 3; // the same for the Trades list
+const T_RULES = 4; // the same for the Trades list
 export function applyTradeRules() {
   if ((db.kv.get('trade rules') || 0) >= T_RULES) return 0; let n = 0;
   db.tx(() => {
-    for (const r of db.all("SELECT id,name,sector,category,t_kind,t_stage,owner_from FROM biz WHERE t_kind<>'' AND status='none'")) {
+    for (const r of db.all("SELECT id,name,sector,category,t_kind,t_stage,t_note,owner_from FROM biz WHERE t_kind<>'' AND status='none'")) {
       const k = kindOf(r); if (k !== r.t_kind) db.run(`UPDATE biz SET t_kind=?${k ? '' : ", t_stage='out', t_prio=0, t_note='Not a building trade'"} WHERE id=?`, k, r.id);
-      if (k && (['lead', 'look'].includes(r.t_stage) || (r.t_stage === 'fine' && r.owner_from === 'their website'))) { db.run('UPDATE biz SET t_prio=1 WHERE id=?', r.id); n++; }
+      if (k && (['lead', 'look'].includes(r.t_stage) || (r.t_stage === 'fine' && r.owner_from === 'their website') || (r.t_stage === 'out' && /^Sells products/.test(r.t_note || '')))) { db.run('UPDATE biz SET t_prio=1 WHERE id=?', r.id); n++; }
     }
     db.kv.set('trade rules', T_RULES);
   });
@@ -115,7 +115,7 @@ const WASHES = /(lavage|nettoyage) (de |des |à )?(vitres|vitrages)|laveur de vi
 /** The Trades check: the same visit, judged on what happens to a customer when the boss cannot pick up. Writes only its own columns. */
 export async function checkTrade(id, cfg, given = null) {
   const b = db.biz(id); if (!b) return 'out'; const s = SECTOR[b.sector] || SECTOR.trade; const at = db.now(); let site = null;
-  const finish = (stage, patch) => { db.update(id, { ...(site?.listEmail && b.email ? { email: null } : {}), t_stage: stage, t_checked_at: at, t_prio: 0, t_note: '', ...patch, ...(stage === 'lead' && !b.t_lead_at ? { t_lead_at: at } : {}) }); return stage; };
+  const finish = (stage, patch) => { db.update(id, { ...(site?.listEmail && b.email ? { email: null } : {}), t_stage: stage, t_checked_at: at, t_prio: 0, t_note: '', ...(stage === 'out' ? { t_findings: [] } : {}), ...patch, ...(stage === 'lead' && !b.t_lead_at ? { t_lead_at: at } : {}) }); return stage; };
   if (db.isNever(b)) return finish('out', { t_note: 'On your never-call list' });
   site = given || await findSite(b, searching(cfg));
   searches += site.asks || 0;
@@ -137,7 +137,7 @@ export async function checkTrade(id, cfg, given = null) {
     const c = SITE_CASES[site.state]; const had = ['dead', 'parked'].includes(site.state); const lost = site.searched && site.trace === '';
     // A site that is gone and nobody who mentions them any more: they may have stopped. That is a look on Google first, not a call.
     const gone = had && lost && !site.maybe; const sure = site.searched && !site.maybe && !lost && !(had && !SOCIAL.test(hostOf(site.trace || 'x.x'))) ? 'sure' : 'check';
-    const note = [site.maybe ? `Possible website, look first: ${site.maybe}` : '', site.why && site.state !== 'social' ? `${hostOf(site.url)}: ${site.why}` : '', gone ? 'A web search finds no trace of them either, so they may have stopped. Look at the Google profile before you call' : lost ? 'A web search finds no trace of them. Check that they still exist' : had && !site.trace ? 'They may have a new address' : had ? (SOCIAL.test(hostOf(site.trace)) ? `They are still on ${/insta/.test(site.trace) ? 'Instagram' : 'Facebook'}: ${site.trace}` : `Not found on Facebook or Instagram, only on ${hostOf(site.trace)}. Look at the Google profile to see if they are still active`) : ''].filter(Boolean).join('. ');
+    const note = [site.maybe ? `Possible website, look first: ${site.maybe}` : '', site.why && site.state !== 'social' ? `${hostOf(site.url)}: ${site.why}` : '', gone ? 'A web search finds no trace of them either, so they may have stopped. Look at the Google profile before you call' : lost ? 'A web search finds no trace of them. Check that they still exist' : had && !site.trace ? 'They may have a new address' : had ? (SOCIAL.test(hostOf(site.trace)) ? `They are still on ${/insta/.test(site.trace) ? 'Instagram' : 'Facebook'}: ${site.trace}` : `${b.socials?.[0] ? `They have a page: ${b.socials[0]}. Also found on ${hostOf(site.trace)}` : `Not found on Facebook or Instagram, only on ${hostOf(site.trace)}`}. Look at the Google profile to see if they are still active`) : ''].filter(Boolean).join('. ');
     return deliver(b, gone ? 'look' : 'lead', reachFindings(b, null), [{ id: site.state, searched: !!site.searched, q: site.searched ? 3 : 1, group: 'site', level: 3, points: 40, title: c.title, seen: note || (site.searched ? 'Checked the listing, likely web addresses and a web search' : 'Checked the listing and the likely web addresses'), say: { fr: c.fr, nl: c.nl, en: c.en } }], 'both', null, { t_reason: site.state, t_sure: sure, t_site: site.url || null, t_good: [], t_facts: null, t_shots: {}, t_note: note, ...owner('') });
   };
   if (SITE_CASES[site.state]) return missing();
@@ -244,10 +244,11 @@ export async function runOnce({ collectFirst = true, ids = null, target, max, mo
     await getBrowser(); if (collectFirst && !ids) { await collect(cfg, mode); if (T) sortTrades(); }
     const queue = ids || (T ? nextTrades : nextUp)(max, cfg); state.total = queue.length; state.phase = 'Checking websites';
     if (!queue.length && !state.stopping) say('Nothing left to check here. Add an area or a sector in Settings, or paste a list.');
-    let offline = 0;
+    // Checking an earlier judgement again never uses up the number of new leads that was asked for.
+    const redone = new Set(ids ? [] : db.all(`SELECT id FROM biz WHERE ${T ? 't_prio' : 'prio'}=1`).map((r) => r.id)); let fresh = 0; let offline = 0;
     await pool(queue, cfg.speed, async (id) => {
-      if (state.stopping || state.error || (!ids && state.leads >= target)) return; const { name, stage: was } = db.get(`SELECT name,${T ? 't_stage' : 'stage'} stage FROM biz WHERE id=?`, id) || {}; if (!name) return; state.current.push(name);
-      try { const r = await (T ? checkTrade : checkOne)(id, cfg); hooks.checked(id); state.done++; const k = r === 'lead' ? 'leads' : r; if (r === 'lead' && was === 'lead' && !ids) { state.kept++; return; } state[k]++; if (r === 'lead') { const b = db.biz(id); say(`Lead: ${b.name} (${(T ? b.t_findings : b.findings)[0]?.title})`); } } catch (e) {
+      if (state.stopping || state.error || (!ids && !redone.has(id) && fresh >= target)) return; const { name, stage: was } = db.get(`SELECT name,${T ? 't_stage' : 'stage'} stage FROM biz WHERE id=?`, id) || {}; if (!name) return; state.current.push(name);
+      try { const r = await (T ? checkTrade : checkOne)(id, cfg); hooks.checked(id); state.done++; const k = r === 'lead' ? 'leads' : r; if (r === 'lead' && was === 'lead' && !ids) { state.kept++; return; } state[k]++; if (r === 'lead' && !redone.has(id)) fresh++; if (r === 'lead') { const b = db.biz(id); say(`Lead: ${b.name} (${(T ? b.t_findings : b.findings)[0]?.title})`); } } catch (e) {
         if (e.offline) { if (++offline >= 2 || !testMap) state.error = 'The internet connection dropped. Nothing was marked wrongly; press Start to carry on.'; } else if (/could not start/.test(e.message)) state.error = e.message; else { state.done++; say(`${name}: skipped (${String(e.message).split('\n')[0].slice(0, 140)})`); if (T) db.run("UPDATE biz SET t_tries=COALESCE(t_tries,0)+1, t_prio=0, t_stage=CASE WHEN t_stage IN ('lead','look') THEN t_stage WHEN COALESCE(t_tries,0)>=2 THEN 'out' ELSE 'retry' END, t_checked_at=?, t_note=? WHERE id=?", db.now(), 'The check failed: ' + String(e.message).split('\n')[0].slice(0, 140), id); else db.run("UPDATE biz SET tries=tries+1, prio=0, stage=CASE WHEN stage IN ('lead','look') THEN stage WHEN tries>=2 THEN 'out' ELSE 'retry' END, checked_at=?, note=? WHERE id=?", db.now(), 'The check failed: ' + String(e.message).split('\n')[0].slice(0, 140), id); }
       } finally { state.current.splice(state.current.indexOf(name), 1); }
     });

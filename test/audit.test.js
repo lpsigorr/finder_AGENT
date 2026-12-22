@@ -49,7 +49,13 @@ if (!process.env.FINDER_CHILD) { // node reads extra certificates only at startu
     const park = await go('Depanzqx', 'https://framepark.test/'); assert.equal(park.t_reason, 'parked', JSON.stringify(park.t_note)); assert.equal(park.end, 'look'); assert.equal(park.t_findings.find((x) => x.id === 'parked').q, 3);
     const empty = await go('Leegzqx', 'https://emptypage.test/'); assert.equal(empty.end, 'look'); assert.match(empty.t_note, /opens empty/); assert.equal(empty.t_findings.length, 0);
     const wash = await go('Westyn', 'https://ramenwas.test/', {}, 'windows'); assert.equal(wash.end, 'out', wash.t_note); assert.match(wash.t_note, /Cleans windows/);
+    const stars = await go('Sterrenzqx', 'https://slotstars.test/', {}, 'locksmith'); assert.notEqual(stars.end, 'out', stars.t_note);
     const list = await go('Buch Electric', null, { email: 'contact@annuairelec.test' }, 'electrician'); assert.equal(list.t_reason, 'none', JSON.stringify([list.t_site, list.t_note])); assert.equal(list.email, null, 'the address of the directory is not theirs');
+  });
+  test('checking earlier judgements again never uses up the number of new leads', { timeout: 200000 }, async () => {
+    const before = db.all('SELECT id FROM biz').length; const mk = (i, p) => { const name = `Herzqx Nummer${i}`; db.upsert({ name, sector: 'trade', source: 'list', postcode: '1050', phone: '+3247088100' + i, phone_kind: 'mobile', phone_show: '', socials: [] }); const id = db.get('SELECT id FROM biz WHERE name=?', name).id; db.update(id, { t_kind: 'plumber', t_prio: 0, t_stage: 'new', ...p }); return id; };
+    const old = [1, 2, 3, 4, 5, 6].map((i) => mk(i, { t_stage: 'look', t_prio: 1 })); const fresh = [7, 8, 9].map((i) => mk(i, {})); db.kv.set('trade rules', 99); assert.equal(await P.runOnce({ collectFirst: false, mode: 'trades', target: 1 }), 'done', P.state.error);
+    assert.ok(old.every((id) => !db.biz(id).t_prio), 'every earlier one was looked at again'); assert.ok(fresh.some((id) => db.biz(id).t_stage === 'lead'), 'and new ones after that'); for (const id of [...old, ...fresh]) db.run('DELETE FROM biz WHERE id=?', id); assert.equal(db.all('SELECT id FROM biz').length, before);
   });
   test('a directory page gives the outside websites', async () => { const r = await readDirectory('https://directory.test/'); assert.equal(r.length, 2); assert.equal(r[0].name, 'Salon Good'); await assert.rejects(readDirectory('https://directory.test/private/x'), /asks automated tools/); await assert.rejects(readDirectory('https://www.goldenpages.be/search/x/'), /forbids automated copying/); });
 

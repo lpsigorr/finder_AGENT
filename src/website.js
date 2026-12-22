@@ -83,7 +83,7 @@ const KIND = new Set('coiffure coiffeur coiffeuse coiffures hair hairdresser hai
 export function guesses(b) {
   const w = nameWords(b.name); const k = keyWords(b.name); const own = k.filter((x) => !KIND.has(x)); const set = new Set();
   const add = (a) => { for (const s of [a.join(''), a.join('-')]) if (s.length >= 4 && s.length <= 40) set.add(s); };
-  add(w); add(k); if (own.length && own.length < k.length) add(own);
+  add(w); add(k); const core = keyWords(coreName(b.name) || b.name); if (core.join('') !== k.join('')) add(core); if (own.length && own.length < k.length) add(own);
   const bases = [...set].slice(0, 6); const out = bases.flatMap((x) => [`${x}.be`, `${x}.com`]); if (bases[0]) out.push(`${bases[0]}.brussels`, `${bases[0]}.eu`);
   return out;
 }
@@ -100,10 +100,17 @@ export function exactName(name) {
   const cut = String(name || '').split(/\s+[-–—|]\s+|[(,;:|/]/)[0].replace(/["“”«»]/g, ' ').replace(/(^|\s)(srl|sprl|bvba|bv|sa|nv|scrl|asbl|vzw)\.?(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim();
   const short = cut.replace(/\s+(bruxelles|brussels?|bxl)$/i, ''); return short.length >= 4 ? short : cut.length >= 3 ? cut : String(name || '').replace(/["“”]/g, ' ').trim();
 }
+// The words around the name: "Plomberie et Chauffage D'Agostino" is D'Agostino to everybody else.
+const AROUND = /^(plomb\w*|chauff\w*|toit\w*|couvr\w*|menuis\w*|electr\w*|elek\w*|renov\w*|carrel\w*|serrur\w*|peint\w*|schilder\w*|dakw\w*|loodgiet\w*|slotenm\w*|jardin\w*|tuin\w*|sanitaires?|general\w*|entreprise|ets|etablissements?|depann\w*|urgence|services?|travaux|installat\w*|climatisation|bruxelles|brussels?|bxl|belgium|belgique|et|en|and|de|du|des|la|le|les|d)$/;
+export function coreName(name) {
+  const w = exactName(name).split(/\s+/).filter((x) => x !== '&'); const soft = (x) => AROUND.test(ascii(x).toLowerCase().replace(/[^a-z]/g, ''));
+  while (w.length > 1 && soft(w[0])) w.shift(); while (w.length > 1 && soft(w.at(-1))) w.pop(); const c = w.join(' '); return c.length >= 5 && c !== exactName(name) ? c : '';
+}
 /** First the name with the trade; when nobody mentions them, the name with the phone number. */
 export function searchWords(b) {
   const n = exactName(b.name); const does = DOES[b.t_kind] || DOES[b.sector] || ''; const said = ascii(n).toLowerCase().includes(ascii(does).toLowerCase().slice(0, 6));
-  return [[`"${n}"`, said ? '' : does, 'Bruxelles'], [`"${n}"`, b.phone_show || (b.address || '').replace(/,.*$/, '')]].map((x) => x.filter(Boolean).join(' '));
+  const core = coreName(b.name);
+  return [[`"${n}"`, said ? '' : does, 'Bruxelles'], [`"${n}"`, b.phone_show || (b.address || '').replace(/,.*$/, '')], core ? [`"${core}"`, does, 'Bruxelles'] : []].map((x) => x.filter(Boolean).join(' ')).filter(Boolean);
 }
 const HERE = /\b(bruxelles|brussels?|belgi(que|e|um)|anderlecht|auderghem|oudergem|berchem|etterbeek|evere|forest|vorst|ganshoren|ixelles|elsene|jette|koekelberg|molenbeek|saint-gilles|sint-gillis|saint-josse|schaerbeek|schaarbeek|uccle|ukkel|watermael|boitsfort|woluwe|laeken|laken|haren|neder-over)/;
 export const SOCIAL = /(^|\.)(facebook|instagram)\.com$/i;
@@ -113,6 +120,8 @@ export function mentions(b, r) {
   if (b.phone?.startsWith('+32') && digits.includes(b.phone.slice(3))) return true;
   // A name alone can be somebody in Greece: it has to be in Belgium.
   if (!/\.(be|brussels)$/.test(hostOf(r.url)) && !HERE.test(t) && !(b.postcode && t.includes(b.postcode))) return false;
+  // The short name can be anybody's, so the trade has to be next to it.
+  const core = coreName(b.name); if (core && ascii(exactName(b.name)).toLowerCase().split(/[^a-z0-9]+/).some((x) => x.length > 4 && AROUND.test(x) && !HERE.test(x) && t.includes(x.slice(0, 5))) && new RegExp(`(^|[^a-z0-9])${ascii(core).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join('[^a-z0-9]*')}([^a-z0-9]|$)`).test(t)) return true;
   return [keyWords(exactName(b.name)), ascii(exactName(b.name)).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)].some((w) => w.join('').length >= 5 && new RegExp(`(^|[^a-z0-9])${w.join('[^a-z0-9]*')}([^a-z0-9]|$)`).test(t));
 }
 /** Is this one business a Bobex partner? One search by name; their list itself is never copied. */
@@ -145,7 +154,8 @@ export async function findSite(b, { keys = {}, search = true, onWarn = () => {},
       const k = kindOfUrl(p.finalUrl); if (k === 'social' || k === 'platform') return trusted ? { state: 'social', url: p.finalUrl, why: `the web address only forwards to ${hostOf(p.finalUrl)}` } : null;
       // Found by guessing or searching, but not readable from here: never forget it, Igor has to look.
       if (!trusted && isDirectory(b, p)) { if (how === 'email domain') listEmail = true; return null; }
-      if (!trusted && p.text.length < 200) { if (/ionos|1and1|sedo|parking|domaine|domeinnaam/i.test(p.html || '')) return null; if (how === 'web search' ? about && mentions(b, about) : how === 'email domain' || /\.(be|brussels|eu)$/.test(hostOf(url))) maybes.push(p.finalUrl || url); return null; }
+      if (!trusted && /(enregistré avec|registered with|geregistreerd (bij|via)) ionos|cdnpark|parkingcrew|sedoparking/i.test(p.html || '')) return null;
+      if (!trusted && p.text.length < 200) { if (/1and1|sedo|parking|domaine|domeinnaam/i.test(p.html || '')) return null; if (how === 'web search' ? about && mentions(b, about) : how === 'email domain' || /\.(be|brussels|eu)$/.test(hostOf(url))) maybes.push(p.finalUrl || url); return null; }
       if (!trusted) { const id = identity(b, p); if (id === 'no') return null; if (id === 'maybe' && how !== 'email domain') { if (/\.(be|brussels|eu)$/.test(hostOf(p.finalUrl)) || /\b(bruxelles|brussels?|belgi(que|e|um))\b/.test(ascii(p.text).toLowerCase())) maybes.push(p.finalUrl); return null; } }
       return { state: p.state, url: p.finalUrl, probe: p, how };
     }
@@ -159,6 +169,8 @@ export async function findSite(b, { keys = {}, search = true, onWarn = () => {},
   const mail = parseEmail(b.email); const mailDomain = mail && !mail.free ? mail.domain : '';
   const ok = (h) => h && ['live', 'badcert'].includes(h.state);
   if (mailDomain) { const h = await check(mailDomain, 'email domain', false); if (ok(h)) return { ...h, searched }; }
+  // A site found on an earlier visit is never forgotten, but it has to prove itself again.
+  for (const u of [b.t_site, b.site]) if (u && ['own', 'builder'].includes(kindOfUrl(u))) { const h = await check(u, 'name check', false); if (ok(h)) return { ...h, searched, listEmail }; }
   for (const g of guesses(b)) { if (await resolves(g)) { const h = await check(g, 'name check', false); if (ok(h)) return { ...h, searched, listEmail }; } }
   if (keys.firecrawl && search) {
     try { for (const words of searchWords(b)) {

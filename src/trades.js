@@ -28,7 +28,7 @@ const BIG = /\b(besix|cfe|eiffage|strabag|jan de nul|willemen|cordeel|democo|lou
 export function kindOf(b) {
   if (!TRADE_SECTORS.includes(b.sector)) return '';
   const n = ascii(b.name).toLowerCase().replace(/['’&.-]/g, ' ').replace(/\s+/g, ' '); const c = b.category || '';
-  if (BIG.test(n)) return '';
+  if (BIG.test(n) || c === 'swimming_pool') return ''; // that category is the pool you swim in, not somebody who builds them
   if (NOT_TRADE.test(n)) return '';
   if (['repair', 'cleaning'].includes(b.sector)) return KIND.locksmith.name.test(n) || KIND.locksmith.cat.test(c) ? 'locksmith' : /\b(ramon\w*|chimney)\b/.test(n) || /chimney/.test(c) ? 'heating' : '';
   const byName = KINDS.find((k) => k.name.test(n)); if (byName) return byName.id;

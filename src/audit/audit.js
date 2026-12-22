@@ -8,6 +8,7 @@ import { SHOTS } from '../config.js';
 import { CHAT, WA_WIDGET } from '../trades.js';
 import { hostOf, rootDomain, sleep, withTimeout } from '../util.js';
 import { kindOfUrl } from '../sources/common.js';
+const frameWords = async (page) => (await Promise.all(page.frames().slice(1, 6).map((f) => withTimeout(f.evaluate(() => document.body?.innerText || ''), 5000).catch(() => '')))).join(' ').replace(/\s+/g, ' ').trim().slice(0, 2000);
 
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' };
 const DESK = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, userAgent: UA };
@@ -158,12 +159,14 @@ async function doAudit(url, { id, wants = [] }, ctxs) {
   if (phone.words < 60) { const ls = phone.links.filter((x) => (x.shown || x.img) && langOfLink(x) && /^https?:/.test(x.href) && rootDomain(x.href) === rootDomain(phone.url)); const l = ls.find((x) => langOfLink(x) === 'fr') || ls[0]; if (l && l.href.split('#')[0] !== phone.url.split('#')[0]) { const next = await open(ctx, l.href, { throttle: true }).catch(() => null); if (next && next.status < 400) { await page.close(); h = next; page = h.page; await cookies(page); } } }
   await save(page, 'phone'); await scrollThrough(page); await settle(page);
   phone = await page.evaluate(pageProbe); phone.lcp = h.lcp; phone.bytes = h.bytes(); phone.status = h.status; const finalUrl = page.url();
+  if (/[?&]clickcease=block/i.test(finalUrl)) return { state: 'blocked', why: 'the site refuses automated visits' };
   if (!/^https?:/.test(finalUrl)) return { state: 'unsure', why: 'the page did not open in the browser' };
   const total = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 844); const width = await page.evaluate(() => document.documentElement.clientWidth).catch(() => 390);
   await save(page, 'phonelong', { fullPage: true, clip: { x: 0, y: 0, width: Math.min(width, 1200), height: Math.min(total, width > 600 ? 9000 : 5200) }, scale: 'css', quality: 60 });
 
   // Desktop before the inner pages: many phone menus only create their links when you tap them.
   const dctx = await mk(DESK); const d = await open(dctx, finalUrl); await cookies(d.page); await save(d.page, 'desktop'); await scrollThrough(d.page); const desktop = await d.page.evaluate(pageProbe);
+  const frameText = Math.max(phone.words, desktop.words) < 5 ? await frameWords(d.page) : ''; // an empty page can hold another one, often the registrar's
   const homeLinks = [...phone.links, ...desktop.links];
   const pageCount = () => new Set(homeLinks.filter((l) => /^https?:/.test(l.href) && rootDomain(l.href) === rootDomain(finalUrl)).map((l) => pathOf(l.href))).size; let menuShut = false;
   if (pageCount() < 3) { const more = await tapMenu(page); homeLinks.push(...(more || [])); menuShut = !!more && pageCount() < 2 && !homeLinks.some((l) => /^#\w/.test(l.raw)); }
@@ -179,7 +182,7 @@ async function doAudit(url, { id, wants = [] }, ctxs) {
   let httpOnly = false; let noRedirect = false; const u = new URL(finalUrl);
   if (u.protocol === 'http:') httpOnly = true; else { try { const r = await request(`http://${u.hostname}/`, { timeout: 10000, maxBytes: 5000 }); noRedirect = r.status === 200 && r.finalUrl.startsWith('http://'); } catch { /* port 80 closed is fine */ } }
   const all = [phone, ...inner, desktop]; const loads = all.flatMap((p) => [...(p.scripts || []), ...(p.frames || [])]).join(' '); const light = (p) => { const { links, scripts, frames, text, ...rest } = p; return rest; };
-  return { state: 'ok', finalUrl, shots, facts: {
+  return { state: 'ok', finalUrl, shots, frameText, facts: {
     finalUrl, httpOnly, noRedirect, brokenLinks: broken, updated, menuPdf, booking: bookingState(all, missed), formMaybe: formMaybe(all, missed), missed, pagesRead: 1 + inner.length, chat: CHAT.exec(loads)?.[0].toLowerCase() || '', waMaybe: WA_WIDGET.test(loads),
     phone: light(phone), desktop: light(desktop), inner: inner.map((p) => ({ ...light(p), want: p.want })),
   }, text: all.map((p) => `${p.title} ${p.text}`).join(' ').slice(0, 60000), html: all.flatMap((p) => p.tel.map((t) => `tel:${t} `)).join(''), has: { menu: inner.some((p) => p.want === 'menu') || missed.includes('menu') || RANK.menu.test(homeLinks.map((l) => l.t).join(' | ')), gallery: inner.some((p) => p.want === 'gallery') || missed.includes('gallery') || homeLinks.some((l) => RANK.gallery.test(l.t)), timetable: homeLinks.some((l) => RANK.timetable.test(l.t)) } };

@@ -27,7 +27,7 @@
   "mode": "trades",
   "trades": {
     "kinds": [],
-    "dailyTarget": 10,
+    "dailyTarget": 5,
     "proof": false
   },
   "vault": "/Users/igorlopesoliveira/Desktop/Personal/OBSIDIAN/business_finder"

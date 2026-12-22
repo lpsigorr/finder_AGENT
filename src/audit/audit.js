@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 import { pageProbe } from './page-probe.js';
 import { request, robotsFor, testMap, UA } from '../net.js';
 import { SHOTS } from '../config.js';
+import { CHAT, WA_WIDGET } from '../trades.js';
 import { hostOf, rootDomain, sleep, withTimeout } from '../util.js';
 import { kindOfUrl } from '../sources/common.js';
 
@@ -177,9 +178,9 @@ async function doAudit(url, { id, wants = [] }, ctxs) {
   const broken = []; for (const l of maybeBroken.sort((a, b) => KEY_WORDS.test(b.label) - KEY_WORDS.test(a.label)).slice(0, 5)) { const r = await d.page.goto(l.url, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => null); if (r && [404, 410].includes(r.status())) broken.push({ ...l, key: KEY_WORDS.test(l.label) }); }
   let httpOnly = false; let noRedirect = false; const u = new URL(finalUrl);
   if (u.protocol === 'http:') httpOnly = true; else { try { const r = await request(`http://${u.hostname}/`, { timeout: 10000, maxBytes: 5000 }); noRedirect = r.status === 200 && r.finalUrl.startsWith('http://'); } catch { /* port 80 closed is fine */ } }
-  const all = [phone, ...inner, desktop]; const light = (p) => { const { links, scripts, frames, text, ...rest } = p; return rest; };
+  const all = [phone, ...inner, desktop]; const loads = all.flatMap((p) => [...(p.scripts || []), ...(p.frames || [])]).join(' '); const light = (p) => { const { links, scripts, frames, text, ...rest } = p; return rest; };
   return { state: 'ok', finalUrl, shots, facts: {
-    finalUrl, httpOnly, noRedirect, brokenLinks: broken, updated, menuPdf, booking: bookingState(all, missed), formMaybe: formMaybe(all, missed), missed, pagesRead: 1 + inner.length,
+    finalUrl, httpOnly, noRedirect, brokenLinks: broken, updated, menuPdf, booking: bookingState(all, missed), formMaybe: formMaybe(all, missed), missed, pagesRead: 1 + inner.length, chat: CHAT.exec(loads)?.[0].toLowerCase() || '', waMaybe: WA_WIDGET.test(loads),
     phone: light(phone), desktop: light(desktop), inner: inner.map((p) => ({ ...light(p), want: p.want })),
   }, text: all.map((p) => `${p.title} ${p.text}`).join(' ').slice(0, 60000), html: all.flatMap((p) => p.tel.map((t) => `tel:${t} `)).join(''), has: { menu: inner.some((p) => p.want === 'menu') || missed.includes('menu') || RANK.menu.test(homeLinks.map((l) => l.t).join(' | ')), gallery: inner.some((p) => p.want === 'gallery') || missed.includes('gallery') || homeLinks.some((l) => RANK.gallery.test(l.t)), timetable: homeLinks.some((l) => RANK.timetable.test(l.t)) } };
 }

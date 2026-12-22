@@ -1,6 +1,9 @@
 # Finder
 
-Finds businesses around Brussels that need a website or a better one, checks them, and gives you a call list with the sentence to say.
+Finds businesses around Brussels that need you, checks them, and gives you a call list with the sentence to say. Two lists in one app, with the switch at the top:
+
+- **Websites**: any kind of business without a website, or with one that lets them down.
+- **Trades**: roofers, plumbers, electricians and other building trades that lose jobs because nobody can pick up the phone. The offer is a system that answers, with a new website when they need one.
 
 ## Start
 
@@ -16,6 +19,24 @@ If macOS refuses to open the file: right-click it, choose Open, then Open again.
 4. After the call, one key: **V** wants the video, **L** later, **A** no answer, **N** not interested, **F** site is fine, **S** skip. **J** and **K** move through the list. Every choice can be undone.
 5. They want the video? Copy the brief into Claude, film the draft, send the WhatsApp message. Finder brings them back the next working day at the same time.
 6. **Quick look**: borderline sites. One glance, then "Worth a call" or "Site is fine".
+
+## The Trades list
+
+One visit, other questions: is there a quote form, does it ask about the job, is a mobile the only number, is there a WhatsApp button, does anything say when they get an answer, do they do urgent jobs?
+
+- **Offer: System** means their site can stay. **Offer: Website and system** means the site needs work too. The script, the message and the brief follow the offer.
+- **Covered** holds trades that already have it in order. Companies with more than 30 people on their site are left out: somebody answers the phone there.
+- **No answer is proof.** After a missed call they move up and the script starts with it.
+- **Reviews**: Google does not allow storing them, so Finder cannot read them for you. Open the Google profile, and if customers complain that nobody answers, click "Mark: reviews say they are hard to reach".
+- **Bobex**: with the Firecrawl key, Finder looks up each lead by name (one search). It never copies their partner list.
+- **Calls are shared.** Someone you called from one list is not offered again in the other.
+- Settings has a tick box for "the system runs at my dad's company". Leave it off until it is true.
+
+## Your vault
+
+Every lead is also a note in `Leads` in the Obsidian vault named in `finder.config.json` (`vault`). Finder only writes the part between its two marks and its own properties. What you write under "My notes" stays, and shows up in Finder. You can rename a note or move it to a folder inside `Leads`. `Leads.base` in the vault shows them as tables.
+
+The database, the pictures and your keys stay in this folder.
 
 ## How it decides
 
@@ -57,7 +78,7 @@ Copy `.env.example`, name it `.env`, add your key, restart.
 
 ## Settings
 
-Areas, kinds of business and the daily number are in the app. The rest is in `finder.config.json`. Roofers are on; Prolux and FARCO are always skipped ("skipNames").
+Areas, kinds of business, trades and the number of leads per list are in the app. The rest is in `finder.config.json`. Roofers are on; Prolux and FARCO are always skipped ("skipNames").
 
 ## Rules it follows
 
@@ -80,6 +101,6 @@ Your leads, notes and pictures are in `data/`. That folder stays on this Mac: it
 
 ## Where things are
 
-`src/sources` finds businesses. `src/website.js` looks for their site. `src/audit` visits it. `src/score.js` holds every check, its weight and its sentence in French, Dutch and English: change it there. `src/pitch.js` holds the script, the email and the brief. `public` is the page you see.
+`src/sources` finds businesses. `src/website.js` looks for their site. `src/audit` visits it. `src/score.js` holds every check, its weight and its sentence in French, Dutch and English: change it there. `src/pitch.js` holds the script, the email and the brief. For the Trades list that is `src/trades.js` and `src/pitch-trades.js`. `src/people.js` finds owner names, `src/vault.js` writes the notes. `public` is the page you see.
 
 Map data: Overture Maps Foundation (overturemaps.org) and OpenStreetMap contributors (openstreetmap.org/copyright).

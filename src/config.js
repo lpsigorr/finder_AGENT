@@ -15,6 +15,7 @@ const DEFAULTS = {
   skipSectors: ['roofing'], onlySectors: [], skipNames: ['prolux', 'farco'],
   recheckFineAfterDays: 180, port: 4747,
   ai: { model: 'claude-haiku-5-5', maxPerRun: 60 },
+  mode: 'websites', trades: { kinds: [], dailyTarget: 30, proof: false }, vault: '',
 };
 // Boxes are [west, south, east, north]. Postcodes keep the result inside the area.
 export const AREAS = {
@@ -38,13 +39,14 @@ const strs = (v, d) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string'
 export function loadConfig() {
   let raw = {}; let problem = null;
   try { raw = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') problem = `finder.config.json could not be read (${e.message}). Default settings are used.`; }
-  const c = { ...DEFAULTS, ...raw, me: { ...DEFAULTS.me, ...raw.me }, ai: { ...DEFAULTS.ai, ...raw.ai } };
+  const c = { ...DEFAULTS, ...raw, me: { ...DEFAULTS.me, ...raw.me }, ai: { ...DEFAULTS.ai, ...raw.ai }, trades: { ...DEFAULTS.trades, ...raw.trades } };
   c.areas = strs(c.areas, DEFAULTS.areas).filter((a) => AREAS[a]); if (!c.areas.length) c.areas = DEFAULTS.areas;
   c.dailyTarget = num(c.dailyTarget, 30, 1, 500); c.maxChecksPerRun = num(c.maxChecksPerRun, 200, 1, 3000);
   c.maxSearchesPerRun = num(c.maxSearchesPerRun, 60, 0, 2000); c.speed = num(c.speed, 4, 1, 8); c.port = num(c.port, 4747, 1024, 65535);
   c.recheckFineAfterDays = num(c.recheckFineAfterDays, 180, 1, 3650); c.autoRun = c.autoRun !== false;
   c.skipSectors = strs(c.skipSectors, DEFAULTS.skipSectors); c.onlySectors = strs(c.onlySectors, []); c.skipNames = strs(c.skipNames, DEFAULTS.skipNames);
   c.ai.maxPerRun = num(c.ai.maxPerRun, 60, 0, 1000);
+  c.mode = c.mode === 'trades' ? 'trades' : 'websites'; c.trades.kinds = strs(c.trades.kinds, []); c.trades.dailyTarget = num(c.trades.dailyTarget, 30, 1, 500); c.trades.proof = c.trades.proof === true; c.vault = typeof c.vault === 'string' ? c.vault.trim() : '';
   c.problem = problem; c.keys = keys();
   return c;
 }

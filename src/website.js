@@ -2,7 +2,7 @@
 // A missing link in a directory is not proof. Every other address it could have is tried first.
 import dns from 'node:dns/promises';
 import { request, TLS_BAD, TLS_SOFT, testMap, isPrivateIp } from './net.js';
-import { ascii, hostOf, keyWords, nameWords, parseEmail, rootDomain, sleep, cleanUrl } from './util.js';
+import { ascii, hostOf, keyWords, nameWords, normName, parseEmail, rootDomain, sleep, cleanUrl } from './util.js';
 import { kindOfUrl } from './sources/common.js';
 
 const PARKED = /((this )?domain (name )?(is )?(for sale|available for|parked|has expired)|buy this domain|(nom de )domaine (est )?(à vendre|expiré|réservé|en vente|enregistré)|ce domaine (est|a été) (à vendre|en vente|enregistré|réservé|déposé|parqué)|(deze )?domeinnaam (is |werd )?(te koop|geregistreerd|gereserveerd)|sedoparking|parkingcrew|bodis\.com|hugedomains|\bdan\.com|afternic|site internet expiré|site expiré|website expired|account (has been )?suspended|ce site (n'est plus (actif|disponible|accessible)|est suspendu)|default (web )?(page|server page)|apache2 (ubuntu|debian) default|welcome to nginx|caddy works|index of \/|plesk (obsidian|onyx)|congratulations.{0,40}(new site|caddy)|domain not connected|looks like this domain isn.t connected|this site is currently unavailable|is registered (at|with|via|by) \w+|site (is )?not installed|site non installé|no website (is )?configured|web ?hosting (is )?(active|ready)|namecheap\.com\/market|the domain .{3,60} (is|has been) registered)/i;
@@ -86,15 +86,22 @@ async function resolves(host) {
   return false;
 }
 const GAP = process.env.FINDER_TEST_MAP ? 50 : 6500; let queue = Promise.resolve(); let nextAt = 0;
-async function webSearch(b, key) {
-  const body = JSON.stringify({ query: `${b.name} ${b.address ? b.address.replace(/,.*$/, '') : ''} ${b.locality || 'Bruxelles'}`.trim(), limit: 8, country: 'BE', sources: [{ type: 'web' }] });
+const webSearch = async (b, key) => (await ask1(`${b.name} ${b.address ? b.address.replace(/,.*$/, '') : ''} ${b.locality || 'Bruxelles'}`.trim(), key)).map((x) => x.url).filter(Boolean);
+/** Is this one business a Bobex partner? One search by name; their list itself is never copied. */
+export async function onBobex(b, key) {
+  const want = normName(b.name); if (want.length < 5) return null;
+  for (const r of await ask1(`site:bobex.be fournisseurs ${b.name}`, key)) if (/bobex\.be\/[a-z-]+\/(fournisseurs|leveranciers)\/[^/]+/i.test(r.url || '') && normName(String(r.title || '').split('|')[0]) === want) return r.url;
+  return null;
+}
+async function ask1(query, key) {
+  const body = JSON.stringify({ query, limit: 8, country: 'BE', sources: [{ type: 'web' }] });
   const ask = () => request('https://api.firecrawl.dev/v2/search', { method: 'POST', body, timeout: 45000, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json', 'content-length': Buffer.byteLength(body) } });
   // The free plan allows 10 searches a minute: one at a time, 6.5 seconds apart, and patience when it says "too many".
   const r = await (queue = queue.catch(() => {}).then(async () => {
     let x; for (let i = 0; i < 4; i++) { await sleep(Math.max(0, nextAt - Date.now())); nextAt = Date.now() + GAP; x = await ask(); if (x.status !== 429) break; nextAt = Date.now() + GAP * 5; } return x;
   }));
   if (r.status !== 200) throw new Error(`Firecrawl search answered ${r.status}${{ 401: ' (check the key in .env)', 402: ' (no credits left this month)', 429: ' (too many searches)' }[r.status] || ''}`);
-  return (JSON.parse(r.body).data?.web || []).map((x) => x.url).filter(Boolean);
+  return JSON.parse(r.body).data?.web || [];
 }
 
 /**

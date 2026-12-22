@@ -25,6 +25,11 @@ CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, biz_id TEXT, at TEXT, act
 CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, started TEXT, ended TEXT, state TEXT, stats TEXT, message TEXT);
 CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);`);
 
+// Second set of results for the Trades list. The columns above belong to the Websites list and are never touched by it.
+const has = new Set(db.prepare('PRAGMA table_info(biz)').all().map((c) => c.name));
+for (const [c, type] of Object.entries({ track: 'TEXT', owner: 'TEXT', owner_from: 'TEXT', t_kind: 'TEXT', t_stage: 'TEXT', t_reason: 'TEXT', t_offer: 'TEXT', t_need: 'INTEGER', t_score: 'INTEGER', t_sure: 'TEXT', t_findings: 'TEXT', t_good: 'TEXT', t_facts: 'TEXT', t_shots: 'TEXT', t_note: 'TEXT', t_site: 'TEXT', t_reviews: 'INTEGER', t_bobex: 'TEXT', t_tries: 'INTEGER', t_prio: 'INTEGER', t_checked_at: 'TEXT', t_lead_at: 'TEXT' })) if (!has.has(c)) db.exec(`ALTER TABLE biz ADD COLUMN ${c} ${type}`);
+db.exec('CREATE INDEX IF NOT EXISTS biz_t ON biz(t_stage, status)');
+
 export const now = () => new Date().toISOString();
 const cache = new Map();
 const q = (sql) => { let s = cache.get(sql); if (!s) cache.set(sql, (s = db.prepare(sql))); return s; };
@@ -35,7 +40,7 @@ export function tx(fn) { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.ex
 export const kv = { get: (k) => { const r = get('SELECT v FROM kv WHERE k=?', k); return r ? JSON.parse(r.v) : null; }, set: (k, v) => run('INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, JSON.stringify(v)) };
 export const logAction = (id, action, detail = '') => run('INSERT INTO log(biz_id,at,action,detail) VALUES(?,?,?,?)', id, now(), action, String(detail));
 
-const JSONS = ['socials', 'findings', 'good', 'facts', 'shots'];
+const JSONS = ['socials', 'findings', 'good', 'facts', 'shots', 't_findings', 't_good', 't_facts', 't_shots'];
 export function hydrate(r) {
   if (!r) return null; const o = { ...r };
   for (const k of JSONS) { try { o[k] = o[k] == null ? null : JSON.parse(o[k]); } catch { o[k] = null; } }
